@@ -151,6 +151,11 @@ class Prepare extends QuizLifeCycle
       }
     }
 
+    if(this.quiz_session.force_stop == true) //준비하는 사이에 강제 종료됐으면 session.free()가 정리할 수 없다
+    {
+      Prepare.releaseAudioResource(target_question);
+    }
+
     this.prepared_question = target_question;
 
     if(this.quiz_session.isMultiplayerSession() && this.quiz_session.isHostSession())
@@ -210,8 +215,8 @@ class Prepare extends QuizLifeCycle
       }
       else if(audio_play_time == undefined) //딱히 지정된게 없다면
       {
-        const audio_info = await utility.getAudioInfoFromPath(question);
-        audio_play_time = ((audio_info.format.duration) ?? SYSTEM_CONFIG.MAX_ANSWER_AUDIO_PLAY_TIME) * 1000; //오디오 길이 값 있으면 무조건 오디오 길이 쓰도록 //TODO 이게 맞나? 재고해보셈
+        const audio_duration_sec = await utility.getAudioDurationFromPath(question);
+        audio_play_time = (audio_duration_sec ?? SYSTEM_CONFIG.MAX_ANSWER_AUDIO_PLAY_TIME) * 1000; //오디오 길이 값 있으면 무조건 오디오 길이 쓰도록 //TODO 이게 맞나? 재고해보셈
       }
       target_question['answer_audio_play_time'] = audio_play_time;
 
@@ -348,6 +353,25 @@ class Prepare extends QuizLifeCycle
     question['answer_audio_resource'] = [ resource ];
   }
 
+  /**
+   * 재생하지 않고 남은 audio resource들을 정리한다. (정답을 맞춰서 안 쓴 반복 재생분, 강제 종료 시 준비만 해둔 문제 등)
+   * 끝까지 읽지 않은 파일 스트림은 GC가 돼도 fd를 계속 붙잡고 있어서 직접 닫아줘야 한다.
+   * 재생 중인 resource는 audio_player가 정지/교체 시점에 알아서 정리하니 건드리지 않는다.
+   */
+  static releaseAudioResource(question: any)
+  {
+    for(const key of ['audio_resource', 'answer_audio_resource'])
+    {
+      for(const resource of question?.[key] ?? [])
+      {
+        if(resource?.audioPlayer === undefined)
+        {
+          resource?.playStream?.destroy();
+        }
+      }
+    }
+  }
+
   getRandomAudioStartPoint(audio_min_start_point: any, audio_max_start_point: any, audio_length_sec: any, use_improved_audio_cut: any)
   {
     if (audio_max_start_point <= audio_min_start_point)  // 충분히 재생할 수 있는 start point가 없다면
@@ -391,8 +415,7 @@ class Prepare extends QuizLifeCycle
     let use_random_start = target_question['use_random_start'] ?? true; // 노래 어디서부터 시작할 지 랜덤으로 설정 여부
 
     // 오디오 정보 가져오기
-    const audio_info = await utility.getAudioInfoFromPath(question); // TODO: 상당한 리소스를 먹는 것 같은데 확인필요
-    const audio_duration_sec = parseInt(audio_info.format.duration) ?? SYSTEM_CONFIG.MAX_QUESTION_AUDIO_PLAY_TIME; // duration 없으면 무조건 서버 설정 값 따르게 할거임
+    const audio_duration_sec = parseInt(await utility.getAudioDurationFromPath(question)) ?? SYSTEM_CONFIG.MAX_QUESTION_AUDIO_PLAY_TIME; // duration 없으면 무조건 서버 설정 값 따르게 할거임
 
     // 오디오 길이 먼저 넣어주고
     const audio_play_time_sec = option_data.quiz.audio_play_time / 1000;
@@ -657,8 +680,7 @@ class Prepare extends QuizLifeCycle
     if(audio_duration_sec == undefined)
     {
       logger.warn(`no audio duration by getAudioCacheDuration. ${cache_file_name}`);
-      const audio_info =  await utility.getAudioInfoFromPath(cache_file_path);
-      audio_duration_sec = parseInt(audio_info.format.duration);
+      audio_duration_sec = parseInt(await utility.getAudioDurationFromPath(cache_file_path));
     }
 
     const option_data = this.quiz_session.option_data;

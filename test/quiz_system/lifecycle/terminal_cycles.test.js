@@ -135,6 +135,21 @@ test('Clearing: 더 낼 문제가 없으면 ENDING으로 전이한다', async ()
   assert.equal(cycle.next_cycle, CYCLE_TYPE.ENDING);
 });
 
+test('Clearing: 안 쓴 오디오는 닫고, 아직 재생 중인 오디오는 건드리지 않는다', async () =>
+{
+  const destroyed = [];
+  const makeResource = (name, audioPlayer) => ({ audioPlayer, playStream: { destroy: () => destroyed.push(name) } });
+  const quiz_session = makeFakeQuizSession({ hasMoreQuestion: () => false });
+  quiz_session.game_data['processing_question'] = {
+    audio_resource: [makeResource('unused_repeat', undefined)],
+    answer_audio_resource: [makeResource('playing', {})],
+  };
+
+  await new Clearing(quiz_session).exit();
+
+  assert.deepEqual(destroyed, ['unused_repeat']);
+});
+
 test('Clearing: 멀티플레이 호스트인데 더 낼 문제가 없으면 sendFinishUp을 호출한다', async () =>
 {
   let finish_up_sent = false;

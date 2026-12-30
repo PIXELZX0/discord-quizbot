@@ -4,6 +4,7 @@
 //로직/주석은 원본과 동일 (동작 변경 없음).
 
 const { QuizLifeCycleWithUtility } = require('./quiz_lifecycle');
+const Prepare = require('./prepare');
 const { CYCLE_TYPE } = require('../constants');
 const { SYSTEM_CONFIG } = require('../../../config/system_setting.js');
 const logger = require('../../../utility/logger.js')('QuizSystem');
@@ -65,6 +66,8 @@ class Clearing extends QuizLifeCycleWithUtility
       {
         clearTimeout(fade_out_timer);
       }
+
+      Prepare.releaseAudioResource(previous_question);
     }
 
     delete game_data['processing_question'];

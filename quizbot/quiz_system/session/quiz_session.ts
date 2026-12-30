@@ -117,6 +117,10 @@ class QuizSession
     }
     logger.debug(`free stream count, ${free_stream_count}`);
 
+    //출제 중이던 문제와 미리 준비해둔 다음 문제의 안 쓴 오디오도 닫아준다.
+    Prepare.releaseAudioResource(this.game_data?.['processing_question']);
+    this.game_data?.['prepared_question_queue']?.forEach((question: any) => Prepare.releaseAudioResource(question));
+
     for(const cycle of Object.values(this.lifecycle_map))
     {
       // cycle.free();
@@ -392,10 +396,17 @@ class QuizSession
       return;
     }
 
-    const audio_resource = this.audio_playlist.pop(); //하나 꺼내고
+    const audio_playlist = this.audio_playlist;
+    const audio_resource = audio_playlist.pop(); //하나 꺼내고
     if(this.audio_play_term > 0) //텀 있으면 지키고
     {
       await utility.sleep(this.audio_play_term);
+
+      if(!this.audio_player || this.audio_playlist !== audio_playlist) //기다리는 사이에 정지됐거나 세션이 끝났다면
+      {
+        audio_resource?.playStream?.destroy(); //playlist에서 이미 빠져서 여기서 닫아줘야 한다
+        return;
+      }
     }
 
     this.is_playing_audio_list = true;

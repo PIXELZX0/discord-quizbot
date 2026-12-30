@@ -4,7 +4,6 @@
  */
 
 "use strict";
-const { start } = require("repl");
 const WebmSeeker_1 = require("./WebmSeeker");
 const fs = require("fs");
 /**
@@ -63,6 +62,7 @@ class SeekStream
           return;
         }
 
+        this.file_stream = stream;
         stream.pipe(this.stream, { end: false }); //아마 header 부분만 재생하는 부분인듯
         // headComplete should always be called, leaving this here just in case
         stream.once('end', () => 
@@ -92,6 +92,8 @@ class SeekStream
       return;
     }
 
+    if (this.stream === null) return; //header 읽는 사이에 정리됨
+
     this.stream.seekfound = false;
     this.bytes_count = 0;
 
@@ -114,6 +116,8 @@ class SeekStream
 
   cleanup() 
   {
+    this.file_stream?.destroy(); //재생 전에 버려지면 읽던 파일이 열린 채로 남는다
+    this.file_stream = null;
     this.stream = null;
     this.file_path = null;
   }
@@ -139,6 +143,7 @@ class SeekStream
       return;
     }
 
+    this.file_stream = stream;
     stream.pipe(this.stream, { end: false });
     stream.once('error', async () => 
     {

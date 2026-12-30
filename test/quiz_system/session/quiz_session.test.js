@@ -147,3 +147,64 @@ test('free: registry에서 세션을 지우고 audio_player를 정지한다', ()
   assert.equal(stopped, true);
   assert.equal(session_registry.quiz_session_map.hasOwnProperty(quiz_session.guild_id), false);
 });
+
+function makeFakeAudioResource(audio_player = undefined)
+{
+  const resource = { audioPlayer: audio_player, destroyed: false };
+  resource.playStream = { destroy: () => { resource.destroyed = true; } };
+  return resource;
+}
+
+test('free: 출제 중이던 문제와 미리 준비해둔 문제의 안 쓴 오디오를 모두 닫는다', () =>
+{
+  const quiz_session = makeQuizSession({});
+  const unused = [makeFakeAudioResource(), makeFakeAudioResource(), makeFakeAudioResource()];
+  quiz_session.game_data = {
+    processing_question: { audio_resource: [unused[0]], answer_audio_resource: [unused[1]] },
+    prepared_question_queue: [undefined, { audio_resource: [unused[2]] }], // 준비에 실패하면 undefined가 들어간다
+  };
+
+  quiz_session.free();
+
+  assert.deepEqual(unused.map((resource) => resource.destroyed), [true, true, true]);
+});
+
+test('playNextAudio: 재생 텀을 기다리는 사이에 정지되면 재생하지 않고 닫는다', async () =>
+{
+  const quiz_session = makeQuizSession({});
+  const played = [];
+  quiz_session.audio_player = { play: (resource) => played.push(resource) };
+
+  const stopped = makeFakeAudioResource();
+  quiz_session.audio_playlist = [stopped];
+  quiz_session.audio_play_term = 5;
+  const waiting = quiz_session.playNextAudio();
+  quiz_session.audio_playlist = []; // stopAudioList()가 하는 일
+  await waiting;
+
+  assert.deepEqual(played, []);
+  assert.equal(stopped.destroyed, true);
+
+  const freed = makeFakeAudioResource();
+  quiz_session.audio_playlist = [freed];
+  const waiting_after_free = quiz_session.playNextAudio();
+  quiz_session.audio_player = null; // free()가 하는 일
+  await waiting_after_free;
+
+  assert.equal(freed.destroyed, true);
+});
+
+test('playNextAudio: 정지되지 않았으면 텀을 지킨 뒤 재생한다', async () =>
+{
+  const quiz_session = makeQuizSession({});
+  const played = [];
+  quiz_session.audio_player = { play: (resource) => played.push(resource) };
+
+  const resource = makeFakeAudioResource();
+  quiz_session.audio_playlist = [resource];
+  quiz_session.audio_play_term = 5;
+  await quiz_session.playNextAudio();
+
+  assert.deepEqual(played, [resource]);
+  assert.equal(resource.destroyed, false);
+});

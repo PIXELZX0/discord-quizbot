@@ -16,7 +16,7 @@ const network_utility = require('../../utility/util/network_utility');
 const misc_utility = require('../../utility/util/misc_utility');
 const web_token_utility = require('../../utility/util/web_token_utility');
 
-test('utility.js: 5개 도메인 파일의 export를 빠짐없이 재수출한다 (총 26개)', () =>
+test('utility.js: 5개 도메인 파일의 export를 빠짐없이 재수출한다 (총 27개)', () =>
 {
   const expected_names = [
     ...Object.keys(quiz_content_loader),
@@ -28,7 +28,7 @@ test('utility.js: 5개 도메인 파일의 export를 빠짐없이 재수출한�
 
   const actual_names = Object.keys(utility).sort();
 
-  assert.equal(actual_names.length, 26);
+  assert.equal(actual_names.length, 27); // getAudioDurationFromPath 추가
   assert.deepEqual(actual_names, expected_names);
 });
 

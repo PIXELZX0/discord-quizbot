@@ -492,8 +492,7 @@ class UserQuestionInfoUI extends QuizbotUI
     let audio_duration_sec = audio_cache_manager.getAudioCacheInfo(video_id)?.duration;
     if(audio_duration_sec == undefined) //정보 파일에 길이가 없으면 직접 프로브(prepare.js와 동일 폴백)
     {
-      const probed_audio_info = await utility.getAudioInfoFromPath(cache_file_path);
-      audio_duration_sec = parseInt(probed_audio_info.format.duration);
+      audio_duration_sec = parseInt(await utility.getAudioDurationFromPath(cache_file_path));
     }
 
     const is_random_range = custom_audio_start === undefined; //구간 미지정 상태 = convertAudioRangeToString()의 "[랜덤 구간 재생]"과 동일한 케이스, 실제 게임에서는 매번 무작위 구간이 선택됨
