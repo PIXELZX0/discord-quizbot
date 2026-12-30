@@ -26,7 +26,9 @@
 노래 맞추기, 그림 퀴즈, OX 퀴즈 등을 디스코드 음성 채널에서 함께 푸는 봇입니다.
 다른 서버와 대결할 수 있고, 직접 만든 퀴즈를 공유할 수도 있습니다.
 
-> 이 저장소는 [OtterBK/discord-quizbot-v2](https://github.com/OtterBK/discord-quizbot-v2)의 포크입니다.
+> **원본 저장소: [OtterBK/discord-quizbot-v2](https://github.com/OtterBK/discord-quizbot-v2)**
+>
+> 이 저장소는 원본을 포크해서 속도를 개선하고 버그를 고친 버전입니다.
 > 위 링크로 초대하는 봇은 원작자가 운영하며, 아래 [최근 개선 사항](#최근-개선-사항)은 이 저장소의 코드에 적용된 내용입니다.
 
 ## 목차
@@ -45,6 +47,7 @@
 - [실행과 운영](#실행과-운영)
 - [문제 해결](#문제-해결)
 - [개발](#개발)
+- [원본 저장소와 라이선스](#원본-저장소와-라이선스)
 
 ---
 
@@ -233,11 +236,10 @@ Developer Portal의 **Bot** 메뉴에서 **Message Content Intent**를 켜야 �
 
 ### 자동 설치 (권장)
 
-`ubuntu` 계정이 있는 Ubuntu 서버 기준입니다. 설치 스크립트는 원본 저장소를 받도록 되어 있어서, 이 저장소를 받도록 주소를 바꿔 실행합니다.
+`ubuntu` 계정이 있는 Ubuntu 서버 기준입니다.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/PIXELZX0/discord-quizbot/master/auto_script/install_quizbot3.sh \
-  | sed 's#OtterBK/discord-quizbot-v2#PIXELZX0/discord-quizbot#' > /tmp/install_quizbot3.sh
+curl -fsSL https://raw.githubusercontent.com/PIXELZX0/discord-quizbot/master/auto_script/install_quizbot3.sh -o /tmp/install_quizbot3.sh
 sudo bash /tmp/install_quizbot3.sh
 ```
 
@@ -349,7 +351,7 @@ nano config/private_config.json
 }
 ```
 
-- `DB.HOST`: 봇과 같은 서버에 DB를 설치했다면 `localhost`입니다. 예시 파일에서 복사한 값을 꼭 확인하세요.
+- `DB.HOST`: 봇과 같은 서버에 DB를 설치했다면 `localhost`입니다.
 - `DB.PASSWORD`: 자동 설치를 했다면 `changepasswd`입니다. 운영하기 전에 `sudo -u postgres psql -c "ALTER USER quizbot WITH PASSWORD '새_비밀번호';"`로 바꾸고 여기에도 적어 주세요.
 - `KOREANBOT_TOKEN`: 한국 디스코드 리스트 토큰입니다. 없으면 비워 두세요.
 - `ADMIN_ID`: 관리자 기능을 쓸 계정입니다. 없으면 비워 두세요.
@@ -397,6 +399,13 @@ sudo systemctl start quizbot3
 
 업데이트할 브랜치를 물어보면 Enter를 눌러 현재 브랜치를 유지합니다. 최신 코드를 받아 빌드까지 마치지만 봇을 자동으로 켜지는 않습니다.
 `config/system_setting.js`는 서버의 값을 그대로 유지하므로, 새로 생긴 설정이 있으면 직접 옮겨 적어야 합니다.
+
+원본 저장소로 설치한 서버라면, 업데이트하기 전에 받아올 주소를 이 저장소로 한 번 바꿔 주세요.
+업데이트한 뒤에는 [DB에도 변경 사항을 적용](#이미-운영-중인-db에-적용하기)해야 합니다.
+
+```bash
+git remote set-url origin https://github.com/PIXELZX0/discord-quizbot.git
+```
 
 ### 정기 작업
 
@@ -491,9 +500,12 @@ npm run dev
 
 디스코드에서 받은 웹 UI 링크의 주소 부분을 개발 서버 주소로 바꿔서 접속하면 됩니다. (`?token=...`은 그대로 유지)
 
-## 라이선스와 연락처
+## 원본 저장소와 라이선스
 
-[MIT License](License)로 배포됩니다. 원작자에게 질문이나 아이디어를 전하고 싶다면 아래로 연락해 주세요.
+퀴즈봇은 원작자가 [OtterBK/discord-quizbot-v2](https://github.com/OtterBK/discord-quizbot-v2)에서 만들었고, 이 저장소는 그 코드를 바탕으로 합니다.
+원본과 마찬가지로 [MIT License](License)로 배포됩니다.
+
+원작자에게 질문이나 아이디어를 전하고 싶다면 아래로 연락해 주세요.
 
 - Discord: `bokum_`
 - Email: [otter6975@gmail.com](mailto:otter6975@gmail.com)
