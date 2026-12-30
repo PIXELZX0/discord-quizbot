@@ -34,6 +34,7 @@ const scoreboard_season_manager = require('../scoreboard_season_manager');
 const { CLIENT_SIGNAL } = require('../multiplayer_signal.js');
 const { router: quiz_editor_router, requireOwnerScopedSession } = require('./web_quiz_editor_routes');
 const { apiRateLimiter } = require('./web_rate_limit');
+const { forwardAsyncErrors, handleError } = require('./web_error_handling');
 
 let server: any = undefined;
 let dev_quiz_tree_cache: any[] | undefined = undefined; //원본(loadLocalDirectoryQuiz) 형식 그대로 캐싱 - content_path로 재조회할 때 씀
@@ -189,7 +190,7 @@ exports.start = (): any =>
 
   dev_quiz_tree_cache = loadLocalDirectoryQuiz(SYSTEM_CONFIG.DEV_QUIZ_PATH);
 
-  const app = express();
+  const app = forwardAsyncErrors(express());
   app.use(express.json());
 
   //웹 API 보안 점검(docs/QUESTION_PREVIEW_AND_SECURITY_REVIEW_PLAN.md 작업 2-D) - rate limiting.
@@ -688,6 +689,8 @@ exports.start = (): any =>
   });
 
   app.use(express.static(SYSTEM_CONFIG.WEB_FRONTEND_DIST_PATH));
+
+  app.use(handleError);
 
   server = app.listen(SYSTEM_CONFIG.WEB_SERVER_PORT, () =>
   {

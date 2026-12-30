@@ -60,10 +60,27 @@ function sanitizeNoticeTitle(title: string): string
   return cleaned.length > 0 ? cleaned : '제목없음';
 }
 
+//notices 폴더는 git에 안 올라가서, 새로 설치하고 공지를 쓴 적이 없으면 폴더 자체가 없다. 공지가 없는 것과 같다.
+function readNoticeFolder(notices_folder_path: string): string[]
+{
+  try
+  {
+    return fs.readdirSync(notices_folder_path);
+  }
+  catch(err: any)
+  {
+    if(err.code === 'ENOENT')
+    {
+      return [];
+    }
+    throw err;
+  }
+}
+
 //note-select-ui.ts의 loadNoteContents와 동일 로직에서 출발 - 이제 파일명 타임스탬프 접두사(최신순) 기준 정렬.
 exports.loadNoticeList = async (notices_folder_path: string): Promise<any[]> =>
 {
-  return fs.readdirSync(notices_folder_path)
+  return readNoticeFolder(notices_folder_path)
     .map(function(v: string)
     {
       return {
@@ -95,6 +112,7 @@ exports.writeNoticeFile = (notices_folder_path: string, title: string, content: 
   const file_name = `${formatNoticeTimestampPrefix(new Date())}_${safe_title}.txt`;
   const note_path = `${notices_folder_path}/${file_name}`;
 
+  fs.mkdirSync(notices_folder_path, { recursive: true });
   fs.writeFileSync(note_path, content, { encoding: 'utf8' });
 
   return { name: safe_title, file_name, note_path };

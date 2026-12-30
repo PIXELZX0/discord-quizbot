@@ -27,6 +27,7 @@ const {
   parseAudioRangePoints,
   redefineRepeatCount,
 } = require('../quiz_editor_validation');
+const { forwardAsyncErrors } = require('./web_error_handling');
 
 //custom_quiz_components.ts의 modal_quiz_info 필드 길이 제한(setMinLength/setMaxLength)과 정확히 동일 -
 //디스코드는 모달이 클라이언트에서 강제하지만 웹은 실제 <input>이라 서버에서도 검증해야 한다.
@@ -186,7 +187,7 @@ const requireQuizOwnership = async (req: any, res: any, next: any): Promise<void
   next();
 };
 
-const router = express.Router();
+const router = forwardAsyncErrors(express.Router());
 
 router.get('/', async (req: any, res: any) =>
 {

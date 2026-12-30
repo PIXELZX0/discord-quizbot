@@ -50,6 +50,17 @@ test('loadNoticeList: 빈 폴더면 빈 배열을 반환한다', async (t) =>
   assert.deepEqual(result, []);
 });
 
+test('loadNoticeList: 폴더가 없으면 빈 배열을 반환하고, 그 외의 에러는 그대로 던진다', async (t) =>
+{
+  let code = 'ENOENT';
+  t.mock.method(fs, 'readdirSync', () => { throw Object.assign(new Error(code), { code }); });
+
+  assert.deepEqual(await loadNoticeList('/notices'), []);
+
+  code = 'EACCES';
+  await assert.rejects(loadNoticeList('/notices'), { code: 'EACCES' });
+});
+
 test('readNoticeFile: 파일 내용/제목(접두사 제거)/수정시각을 반환한다', (t) =>
 {
   const mtime = new Date('2026-02-03T00:00:00.000Z');
@@ -64,6 +75,7 @@ test('readNoticeFile: 파일 내용/제목(접두사 제거)/수정시각을 반
 test('writeNoticeFile: 타임스탬프 접두사가 붙은 파일명으로 새 공지를 쓴다', (t) =>
 {
   const writes = [];
+  const mkdir_mock = t.mock.method(fs, 'mkdirSync', () => {});
   t.mock.method(fs, 'writeFileSync', (path, content) => writes.push({ path, content }));
 
   const result = writeNoticeFile('/notices', '새 공지', '본문 내용');
@@ -73,10 +85,12 @@ test('writeNoticeFile: 타임스탬프 접두사가 붙은 파일명으로 새 �
   assert.equal(result.note_path, `/notices/${result.file_name}`);
   assert.equal(writes.length, 1);
   assert.equal(writes[0].content, '본문 내용');
+  assert.deepEqual(mkdir_mock.mock.calls[0].arguments, ['/notices', { recursive: true }]); // 첫 공지면 폴더부터 만든다
 });
 
 test('writeNoticeFile: 파일시스템 금지 문자를 제거하고 길이를 제한한다', (t) =>
 {
+  t.mock.method(fs, 'mkdirSync', () => {});
   t.mock.method(fs, 'writeFileSync', () => {});
 
   const result = writeNoticeFile('/notices', 'a/b:c*d?e"f<g>h|i', '본문');
@@ -86,6 +100,7 @@ test('writeNoticeFile: 파일시스템 금지 문자를 제거하고 길이를 �
 
 test('writeNoticeFile: 제목이 금지 문자로만 이뤄지면 폴백 제목을 쓴다', (t) =>
 {
+  t.mock.method(fs, 'mkdirSync', () => {});
   t.mock.method(fs, 'writeFileSync', () => {});
 
   const result = writeNoticeFile('/notices', '///', '본문');

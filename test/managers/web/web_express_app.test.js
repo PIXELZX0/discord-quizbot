@@ -5,6 +5,9 @@
 //resources/quizdata를 실제로 읽는다(util_split.test.js와 동일한 관례 - 별도 mock 없이 실제 파일시스템 사용).
 //web_session_manager는 싱글턴이라 broadcast를 mock한 cluster_manager로 initialize해서 세션을 직접 만든다.
 
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
@@ -12,6 +15,11 @@ const { SYSTEM_CONFIG } = require('../../../config/system_setting.js');
 
 //다른 테스트/실제 개발 서버와 포트 충돌을 피하기 위해 테스트 전용 포트로 임시 교체
 SYSTEM_CONFIG.WEB_SERVER_PORT = 47654;
+
+//resources/notices는 git에 없는 폴더라 임시 폴더에 공지를 만들어서 테스트한다
+const notices_path = fs.mkdtempSync(path.join(os.tmpdir(), 'quizbot-notices-'));
+fs.writeFileSync(path.join(notices_path, '20260101000000_테스트 공지.txt'), '공지 본문');
+SYSTEM_CONFIG.NOTICES_PATH = notices_path;
 
 const web_express_app = require('../../../quizbot/managers/web/web_express_app');
 const web_session_manager = require('../../../quizbot/managers/web/web_session_manager');
@@ -32,6 +40,7 @@ test.after(() =>
 {
   web_express_app.stop();
   web_session_manager.shutdown();
+  fs.rmSync(notices_path, { recursive: true });
 });
 
 test.beforeEach(() =>
@@ -494,7 +503,7 @@ test('GET /api/support-link: SYSTEM_CONFIG.SUPPORT_SERVER_URL을 그대로 반�
   assert.equal(body.url, SYSTEM_CONFIG.SUPPORT_SERVER_URL);
 });
 
-test('GET /api/notices: 실제 resources/notices 폴더의 공지 목록을 반환한다', async () =>
+test('GET /api/notices: 공지 폴더의 공지 목록을 반환한다', async () =>
 {
   const session = createDevSession();
 
@@ -507,6 +516,45 @@ test('GET /api/notices: 실제 resources/notices 폴더의 공지 목록을 반�
   assert.equal(typeof body.notices[0].name, 'string');
   assert.notEqual(body.notices[0].mtime, undefined);
   assert.equal(body.notices[0].note_path, undefined); //내부 파일 경로는 노출하지 않음
+});
+
+test('GET /api/notices: 공지 폴더가 없으면 빈 목록을 반환한다', async (t) =>
+{
+  const session = createDevSession();
+  SYSTEM_CONFIG.NOTICES_PATH = path.join(notices_path, '없는 폴더');
+  t.after(() => { SYSTEM_CONFIG.NOTICES_PATH = notices_path; });
+
+  const res = await fetch(`${BASE_URL}/api/notices`, { headers: { Authorization: `Bearer ${session.token}` }, signal: AbortSignal.timeout(3000) });
+  assert.equal(res.status, 200);
+  assert.deepEqual(await res.json(), { notices: [] });
+});
+
+test('처리 중에 에러가 나면 응답 없이 멈추지 않고 500 internal_error를 반환한다', async (t) =>
+{
+  const guild_session = createDevSession();
+  const owner_session = web_session_manager.createOwnerScopedSession('owner_test', 'quiz_edit', '닉네임');
+  const fail = async () => { throw new Error('test error'); };
+  t.mock.method(db_manager, 'selectSeasonList', fail);
+  t.mock.method(db_manager, 'selectQuizInfo', fail);
+
+  for(const [url, session] of [['/api/scoreboard/seasons', guild_session], ['/api/my-quizzes', owner_session]])
+  {
+    const res = await fetch(`${BASE_URL}${url}`, { headers: { Authorization: `Bearer ${session.token}` }, signal: AbortSignal.timeout(3000) });
+    assert.equal(res.status, 500, url);
+    assert.deepEqual(await res.json(), { error: 'internal_error' });
+  }
+});
+
+test('요청 본문이 잘못된 JSON이면 500이 아니라 400을 반환한다', async () =>
+{
+  const session = createDevSession();
+
+  const res = await fetch(`${BASE_URL}/api/session/select`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${session.token}`, 'Content-Type': 'application/json' },
+    body: '{잘못된 JSON',
+  });
+  assert.equal(res.status, 400);
 });
 
 test('GET /api/notices/:name: 존재하는 공지의 본문을 반환한다', async () =>
