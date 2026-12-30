@@ -21,7 +21,8 @@ var WebmSeekerState;
 const WEB_ELEMENT_KEYS = Object.keys(play_audio_1.WebmElements);
 class WebmSeeker extends node_stream_1.Duplex 
 {
-  constructor(sec, options) 
+  /** 파일의 sec 지점부터 duration(초)만큼의 오디오 패킷만 내보낸다 */
+  constructor(sec, duration, options) 
   {
     super(options);
     this.state = WebmSeekerState.READING_HEAD;
@@ -29,12 +30,11 @@ class WebmSeeker extends node_stream_1.Duplex
     this.header = new play_audio_1.WebmHeader();
     this.headfound = false;
     this.headerparsed = false;
-    this.seekfound = false;
     this.data_length = 0;
     this.data_size = 0;
-    this.offset = 0;
-    this.sec = sec;
-    this.time = Math.floor(sec / 10) * 10;
+    this.offset = 0; //segment 데이터 시작 위치. cue의 position은 여기가 기준이다
+    this.start_ms = sec * 1000;
+    this.end_ms = (sec + duration) * 1000;
   }
   get vint_length() 
   {
@@ -68,28 +68,22 @@ class WebmSeeker extends node_stream_1.Duplex
   }
   _read() 
   { }
-  seek(content_length) 
+  /**
+   * 재생 구간이 들어있는 파일 범위(byte)를 Cues(시각 -> cluster 위치)로 찾는다.
+   * cluster 단위라 앞뒤로 조금 더 읽게 되는데, 구간 밖의 패킷은 readTag에서 버린다.
+   * Cues가 없는 파일은 전체를 읽는다.
+   */
+  getByteRange() 
   {
-    let clusterlength = 0, position = 0;
-    let time_left = (this.sec - this.time) * 1000 || 0;
-    time_left = Math.round(time_left / 20) * 20;
-    if (!this.header.segment.cues)
-      return new Error('Failed to Parse Cues');
-    for (let i = 0; i < this.header.segment.cues.length; i++) 
-    {
-      const data = this.header.segment.cues[i];
-      if (Math.floor(data.time / 1000) === this.time) 
-      {
-        position = data.position;
-        clusterlength = (this.header.segment.cues[i + 1]?.position || content_length) - position - 1;
-        break;
-      }
-      else
-        continue;
-    }
-    if (clusterlength === 0)
-      return position;
-    return this.offset + Math.round(position + (time_left / 20) * (clusterlength / 500));
+    const cues = this.header.segment.cues ?? [];
+    const start_cue = cues.findLast((cue) => cue.time <= this.start_ms);
+    const end_cue = cues.find((cue) => cue.time >= this.end_ms);
+    if (!start_cue)
+      return { start: 0, end: Infinity };
+    return {
+      start: this.offset + start_cue.position,
+      end: end_cue ? this.offset + end_cue.position - 1 : Infinity,
+    };
   }
   _write(chunk, _, callback) 
   {
@@ -103,8 +97,6 @@ class WebmSeeker extends node_stream_1.Duplex
     let err;
     if (this.state === WebmSeekerState.READING_HEAD)
       err = this.readHead();
-    else if (!this.seekfound)
-      err = this.getClosestBlock();
     else
       err = this.readTag();
     if (err)
@@ -131,6 +123,11 @@ class WebmSeeker extends node_stream_1.Duplex
       }
       if (!ebmlID) 
       {
+        if (this.chunk.length < this.cursor + this.data_size + this.data_length) //다음 chunk까지 이어지면 마저 받은 뒤에 건너뛴다
+        {
+          this.cursor = oldCursor;
+          break;
+        }
         this.cursor += this.data_size + this.data_length;
         continue;
       }
@@ -145,13 +142,15 @@ class WebmSeeker extends node_stream_1.Duplex
       const parse = this.header.parse(ebmlID, data);
       if (parse instanceof Error)
         return parse;
-      // stop parsing the header once we have found the correct cue
-      if (ebmlID.name === 'seekHead')
-        this.offset = oldCursor;
-      if (ebmlID.name === 'cueClusterPosition' &&
-                this.header.segment.cues.length > 2 &&
-                this.time === this.header.segment.cues.at(-2).time / 1000)
+      if (ebmlID.name === 'segment')
+        this.offset = this.cursor + this.data_size;
+      //Cues를 다 읽었고 오디오 데이터가 시작되면 header는 끝. Cues가 파일 맨 뒤에 있으면 끝까지 읽는다
+      if (ebmlID.name === 'cluster' && this.header.segment.cues) 
+      {
+        this.cursor = 0;
         this.emit('headComplete');
+        return;
+      }
       if (ebmlID.type === DataType.master) 
       {
         this.cursor += this.data_size;
@@ -187,6 +186,11 @@ class WebmSeeker extends node_stream_1.Duplex
       }
       if (!ebmlID) 
       {
+        if (this.chunk.length < this.cursor + this.data_size + this.data_length) //다음 chunk까지 이어지면 마저 받은 뒤에 건너뛴다
+        {
+          this.cursor = oldCursor;
+          break;
+        }
         this.cursor += this.data_size + this.data_length;
         continue;
       }
@@ -211,51 +215,13 @@ class WebmSeeker extends node_stream_1.Duplex
         const track = this.header.segment.tracks[this.header.audioTrack];
         if (!track || track.trackType !== 2)
           return new Error('No audio Track in this webm file.');
-        if ((data[0] & 0xf) === track.trackNumber)
+        const time = this.header.segment.cluster.time + data.readInt16BE(1); //블록 시각은 cluster 기준 상대값
+        if ((data[0] & 0xf) === track.trackNumber && time >= this.start_ms && time < this.end_ms)
           this.push(data.slice(4));
       }
     }
     this.remaining = this.chunk.slice(this.cursor);
     this.cursor = 0;
-  }
-  getClosestBlock() 
-  {
-    if (this.sec === 0) 
-    {
-      this.seekfound = true;
-      return this.readTag();
-    }
-    if (!this.chunk)
-      return new Error('Chunk is missing');
-    this.cursor = 0;
-    let positionFound = false;
-    while (!positionFound && this.cursor < this.chunk.length) 
-    {
-      this.cursor = this.chunk.indexOf('a3', this.cursor, 'hex');
-      if (this.cursor === -1)
-        return new Error('Failed to find nearest Block.');
-      this.cursor++;
-      if (!this.vint_value())
-        return new Error('Failed to find correct simpleBlock in first chunk');
-      if (this.cursor + this.data_length + this.data_length > this.chunk.length)
-        continue;
-      const data = this.chunk.slice(this.cursor + this.data_size, this.cursor + this.data_size + this.data_length);
-      const track = this.header.segment.tracks[this.header.audioTrack];
-      if (!track || track.trackType !== 2)
-        return new Error('No audio Track in this webm file.');
-      if ((data[0] & 0xf) === track.trackNumber) 
-      {
-        this.cursor += this.data_size + this.data_length;
-        this.push(data.slice(4));
-        positionFound = true;
-      }
-      else
-        continue;
-    }
-    if (!positionFound)
-      return new Error('Failed to find nearest correct simple Block.');
-    this.seekfound = true;
-    return this.readTag();
   }
   parseEbmlID(ebmlID) 
   {
