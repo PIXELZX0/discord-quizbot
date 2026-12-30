@@ -580,6 +580,20 @@ CREATE INDEX idx_global_scoreboard_archive_season_mmr ON quizbot.tb_global_score
 
 
 --
+-- Name: idx_question_info_quiz_id; Type: INDEX; Schema: quizbot; Owner: quizbot
+--
+
+CREATE INDEX idx_question_info_quiz_id ON quizbot.tb_question_info USING btree (quiz_id);
+
+
+--
+-- Name: idx_quiz_info_creator_id; Type: INDEX; Schema: quizbot; Owner: quizbot
+--
+
+CREATE INDEX idx_quiz_info_creator_id ON quizbot.tb_quiz_info USING btree (creator_id);
+
+
+--
 -- Name: idx_quiz_like_user; Type: INDEX; Schema: quizbot; Owner: quizbot
 --
 

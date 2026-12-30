@@ -49,15 +49,16 @@ test('db_manager.js: sendQuery 자체는 재수출하지 않는다 (원본에 �
   assert.equal(db_manager.sendQuery, undefined);
 });
 
-test('selectOption: guild_id/option_fields를 그대로 쿼리 문자열에 삽입한다', async (t) =>
+test('selectOptionList: 여러 guild_id를 배열 파라미터 하나로 넘겨 쿼리 한 번으로 조회한다', async (t) =>
 {
-  let captured_query = undefined;
-  t.mock.method(db_core, 'sendQuery', async (query_string) => { captured_query = query_string; return undefined; });
+  let captured = undefined;
+  t.mock.method(db_core, 'sendQuery', async (query_string, values) => { captured = { query_string, values }; return undefined; });
 
-  await db_manager.selectOption('123', 'audio_play_time, hint_type');
+  await db_manager.selectOptionList(['123', '456'], 'audio_play_time, hint_type');
 
-  assert.match(captured_query, /select audio_play_time, hint_type from tb_option/);
-  assert.match(captured_query, /where guild_id = 123;/);
+  assert.match(captured.query_string, /select guild_id, audio_play_time, hint_type from tb_option/);
+  assert.match(captured.query_string, /where guild_id = ANY\(\$1::bigint\[\]\)/);
+  assert.deepEqual(captured.values, [['123', '456']]);
 });
 
 test('insertQuizInfo: value_fields 개수만큼 $1,$2... placeholder를 생성한다', async (t) =>
@@ -135,6 +136,23 @@ test('selectRandomQuestionListByTags: certified_filter가 true면 certified 조�
   t.mock.method(db_core, 'sendQuery', async (query_string) => { captured_without_filter = query_string; return undefined; });
   await db_manager.selectRandomQuestionListByTags(1, 0, 10, false);
   assert.doesNotMatch(captured_without_filter, /and certified = true/);
+});
+
+test('selectRandomQuestionListBy*: question_id만 먼저 뽑은 뒤 뽑힌 문제만 읽어온다', async (t) =>
+{
+  const captured = [];
+  t.mock.method(db_core, 'sendQuery', async (query_string) => { captured.push(query_string); return undefined; });
+
+  await db_manager.selectRandomQuestionListByTags(1, 0, 10, false);
+  await db_manager.selectRandomQuestionListByBasket([1, 2, 3], 10);
+
+  for(const [index, limit_placeholder] of [[0, '$3'], [1, '$2']])
+  {
+    const picked = captured[index].match(/picked_questions AS \(([\s\S]*?)\n {2}\)/)[1];
+    assert.match(picked, /SELECT qu\.question_id, COUNT\(\*\) OVER\(\) AS total_count/);
+    assert.doesNotMatch(picked, /qu\.\*/);
+    assert.ok(picked.includes(`LIMIT ${limit_placeholder}`));
+  }
 });
 
 test('insertChatInfo: tb_chat_info에 chat_id 충돌 시 무시(ON CONFLICT DO NOTHING)한다', async (t) =>

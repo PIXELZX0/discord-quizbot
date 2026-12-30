@@ -10,6 +10,8 @@ const logger = require('../../utility/logger.js')('OptionManager');
 /** global 변수 **/
 let option_storage_map = {}; //서버별 옵션 값
 
+const LOAD_RETRY_INTERVAL = 5000; //옵션 조회 실패 시 재시도 간격(ms)
+
 const OPTION_TYPE = {
   HINT_TYPE: {
     AUTO: "자동",
@@ -68,18 +70,25 @@ exports.getOptionData = (guild_id) =>
   return option_storage.getOptionData();
 };
 
-exports.loadOptionData = async (guild_id) => 
+/** 여러 서버의 저장된 옵션을 쿼리 한 번으로 불러온다. 저장된 옵션이 없는 서버는 건너뛴다 */
+exports.loadOptionDataList = async (guild_id_list) => 
 {
-  const option_storage = new OptionStorage(guild_id);
-  option_storage.loadOptionFromDB()
-    .then((is_load => 
-    {
-      if(is_load == false)
-      {
-        return;
-      }
-      option_storage_map[guild_id] = option_storage;
-    }));
+  const option_fields = Object.keys(DEFAULT_QUIZ_OPTION).join(', ');
+  const result = await db_manager.selectOptionList(guild_id_list, option_fields);
+
+  if(result == undefined) //조회 실패. 이대로 두면 getOptionStorage가 저장된 옵션을 기본값으로 덮어쓰므로 다시 시도한다
+  {
+    logger.error(`Failed to load option data of ${guild_id_list.length} guilds. retry after ${LOAD_RETRY_INTERVAL}ms`);
+    setTimeout(() => exports.loadOptionDataList(guild_id_list), LOAD_RETRY_INTERVAL);
+    return;
+  }
+
+  for(const { guild_id, ...option_row } of result.rows)
+  {
+    const option_storage = new OptionStorage(guild_id);
+    option_storage.applyOptionRow(option_row);
+    option_storage_map[guild_id] = option_storage;
+  }
 };
 
 //#endregion
@@ -96,27 +105,8 @@ class OptionStorage
     };
   }
 
-  async loadOptionFromDB()
+  applyOptionRow(result_row)
   {
-    let option_fields = '';
-    Object.keys(this.option.quiz).forEach((field) =>
-    {
-      if(option_fields != '')
-      {
-        option_fields += ', ';
-      }
-      option_fields += `${field}`;
-    });
-
-    const result = await db_manager.selectOption(this.guild_id, option_fields);
-
-    if(result == undefined || result.rowCount == 0)
-    {
-      return false;
-    }
-
-    const result_row = result.rows[0];
-
     let option_data = {};
     Object.keys(result_row).forEach((key) => 
     {
@@ -124,8 +114,6 @@ class OptionStorage
       option_data[key] = typeof value == 'string' ? value.trim() : value;
     });
     this.option.quiz = option_data;
-
-    return true;
   }
 
   async saveOptionToDB()

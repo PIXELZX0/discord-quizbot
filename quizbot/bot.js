@@ -9,11 +9,8 @@ const {
 } = require('discord.js');
 const { ClusterClient, getInfo } = require('discord-hybrid-sharding');
 const fs = require('fs');
-const ytdl = require('discord-ytdl-core');
 const { Koreanbots } = require('koreanbots');
 const { ActionRowBuilder, ButtonBuilder, ButtonStyle } = require('discord.js');
-const youtubedl = require('youtube-dl-exec');
-const { spawn } = require('child_process');
 
 //로컬 modules
 const PRIVATE_CONFIG = require('../config/private_config.json');
@@ -107,10 +104,7 @@ client.on('ready', () =>
     if (result == false) return;
 
     logger.info(`Loading Option Data from Database...`);
-    client.guilds.cache.forEach((guild) => 
-    {
-      if (guild != undefined) option_system.loadOptionData(guild.id);
-    });
+    option_system.loadOptionDataList([...client.guilds.cache.keys()]);
   });
 
   logger.info(`Starting IPC Manager`);

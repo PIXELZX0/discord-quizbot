@@ -242,6 +242,24 @@ exports.certifyQuiz = async (quiz_id: number, played_count_criteria: number): Pr
 
 };
 
+//matching_quizzes에 속한 문제 중 무작위로 limit개를 뽑는 쿼리(태그/장바구니 공용).
+//문제 row가 넓어서(url, 텍스트 등) 전체를 들고 정렬하면 느리다. question_id만 먼저 뽑고, 뽑힌 문제만 읽어온다.
+const randomQuestionQuery = (limit_placeholder: string): string =>
+  `, picked_questions AS (
+    SELECT qu.question_id, COUNT(*) OVER() AS total_count
+    FROM tb_question_info qu
+    JOIN matching_quizzes mq ON qu.quiz_id = mq.quiz_id
+    WHERE qu.answer_type = 1 OR qu.answer_type IS NULL
+    ORDER BY RANDOM()
+    LIMIT ${limit_placeholder}
+  )
+  SELECT qu.*, mq.quiz_id, mq.quiz_title, mq.creator_name, mq.creator_icon_url, mq.simple_description, mq.tags_value,
+    pq.total_count
+  FROM picked_questions pq
+  JOIN tb_question_info qu ON qu.question_id = pq.question_id
+  JOIN matching_quizzes mq ON qu.quiz_id = mq.quiz_id
+  ORDER BY RANDOM();`;
+
 exports.selectRandomQuestionListByTags = async (quiz_type_tags_value: number, tags_value: number, limit: number, certified_filter: boolean): Promise<any> =>
 {
 
@@ -256,13 +274,7 @@ exports.selectRandomQuestionListByTags = async (quiz_type_tags_value: number, ta
     and is_use = true
     ${certified_filter ? 'and certified = true' : ''}
   )
-  SELECT qu.*, mq.quiz_id, mq.quiz_title, mq.creator_name, mq.creator_icon_url, mq.simple_description, mq.tags_value,
-    COUNT(*) OVER() AS total_count
-  FROM tb_question_info qu
-  JOIN matching_quizzes mq ON qu.quiz_id = mq.quiz_id
-  WHERE qu.answer_type = 1 OR qu.answer_type IS NULL
-  ORDER BY RANDOM()
-  LIMIT $3;`;
+  ${randomQuestionQuery('$3')}`;
 
   return db_core.sendQuery(query_string, [quiz_type_tags_value, tags_value, limit]);
 };
@@ -290,13 +302,7 @@ exports.selectRandomQuestionListByBasket = async (quiz_id_list: number[], limit:
     and is_private = false
     and is_use = true
   )
-  SELECT qu.*, mq.quiz_id, mq.quiz_title, mq.creator_name, mq.creator_icon_url, mq.simple_description, mq.tags_value,
-    COUNT(*) OVER() AS total_count
-  FROM tb_question_info qu
-  JOIN matching_quizzes mq ON qu.quiz_id = mq.quiz_id
-  WHERE qu.answer_type = 1 OR qu.answer_type IS NULL
-  ORDER BY RANDOM()
-  LIMIT $2;`;
+  ${randomQuestionQuery('$2')}`;
 
   return db_core.sendQuery(query_string, [quiz_id_list, limit]);
 };
