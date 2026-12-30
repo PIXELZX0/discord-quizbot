@@ -147,7 +147,8 @@ CREATE TABLE quizbot.tb_question_info (
     answer_audio_play_time integer,
     answer_audio_range_row character varying(100),
     hint_image_url character varying(1000),
-    answer_type integer DEFAULT 1
+    answer_type integer DEFAULT 1,
+    question_audio_repeat integer DEFAULT 1
 );
 
 
@@ -404,7 +405,7 @@ COPY quizbot.tb_option (guild_id, audio_play_time, hint_type, skip_type, use_sim
 -- Data for Name: tb_question_info; Type: TABLE DATA; Schema: quizbot; Owner: quizbot
 --
 
-COPY quizbot.tb_question_info (question_id, quiz_id, question_audio_url, answers, hint, audio_start, audio_end, audio_play_time, question_image_url, question_text, answer_audio_url, answer_image_url, answer_text, use_answer_timer, audio_range_row, answer_audio_start, answer_audio_end, answer_audio_play_time, answer_audio_range_row, hint_image_url, answer_type) FROM stdin;
+COPY quizbot.tb_question_info (question_id, quiz_id, question_audio_url, answers, hint, audio_start, audio_end, audio_play_time, question_image_url, question_text, answer_audio_url, answer_image_url, answer_text, use_answer_timer, audio_range_row, answer_audio_start, answer_audio_end, answer_audio_play_time, answer_audio_range_row, hint_image_url, answer_type, question_audio_repeat) FROM stdin;
 \.
 
 
