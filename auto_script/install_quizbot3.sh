@@ -94,7 +94,7 @@ sudo apt remove libnode72:amd64 -y
 sudo apt install nodejs -y
 
 print_emphasized "Cloning Quizbot3 repository (branch: $BRANCH)..."
-sudo git clone -b "$BRANCH" https://github.com/OtterBK/discord-quizbot-v2.git "$INSTALL_PATH"
+sudo git clone -b "$BRANCH" https://github.com/PIXELZX0/discord-quizbot.git "$INSTALL_PATH"
 cd "$INSTALL_PATH"
 sudo npm install
 sudo cp -R custom_node_modules/* node_modules/
