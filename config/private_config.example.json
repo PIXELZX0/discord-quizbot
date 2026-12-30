@@ -5,7 +5,7 @@
         "KOREANBOT_TOKEN" : "INPUT_KOREAN_BOT_TOKEN"
     },
     "DB": {
-        "HOST" : "localhsot",
+        "HOST" : "localhost",
         "USER" : "quizbot",
         "PASSWORD" : "changepasswd",
         "DATABASE" : "quizbot3",
