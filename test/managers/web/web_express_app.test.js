@@ -16,6 +16,8 @@ SYSTEM_CONFIG.WEB_SERVER_PORT = 47654;
 const web_express_app = require('../../../quizbot/managers/web/web_express_app');
 const web_session_manager = require('../../../quizbot/managers/web/web_session_manager');
 const db_manager = require('../../../quizbot/managers/db_manager.js');
+const { IPC_MESSAGE_TYPE } = require('../../../quizbot/managers/ipc_manager');
+const { getDefaultQuizOption } = require('../../../quizbot/quiz_option/quiz_option.js');
 
 const BASE_URL = `http://localhost:${SYSTEM_CONFIG.WEB_SERVER_PORT}`;
 
@@ -542,18 +544,41 @@ test('GET /api/server-option: owner 세션이면 403 guild_scope_required를 반
   assert.equal(body.error, 'guild_scope_required');
 });
 
-test('GET /api/server-option: guild 세션이면 현재 옵션 값과 select_menu 메타를 반환한다', async () =>
+test('GET /api/server-option: guild 세션이면 DB에 저장된 옵션 값과 select_menu 메타를 반환하고, 아무것도 저장하지 않는다', async (t) =>
 {
   const session = createDevSession();
+  t.mock.method(db_manager, 'selectOptionList', async (guild_id_list) =>
+  {
+    assert.deepEqual(guild_id_list, ['guild_test']);
+    return { rows: [{ guild_id: 'guild_test', ...getDefaultQuizOption(), audio_play_time: 60000 }] };
+  });
+  const update_mocks = ['updateOption', 'updateOptionParameterized'].map((name) => t.mock.method(db_manager, name, async () => undefined));
 
   const res = await fetch(`${BASE_URL}/api/server-option`, { headers: { Authorization: `Bearer ${session.token}` } });
   assert.equal(res.status, 200);
 
   const body = await res.json();
-  assert.equal(typeof body.values.audio_play_time, 'number');
+  assert.equal(body.values.audio_play_time, 60000);
   assert.ok(Array.isArray(body.select_menu.options));
   assert.equal(body.select_menu.options.length, 9);
   assert.ok(Array.isArray(body.select_menu.option_values.hint_type));
+  assert.deepEqual(update_mocks.map((mock) => mock.mock.callCount()), [0, 0]);
+});
+
+test('GET/PUT /api/server-option: 저장된 옵션을 못 읽으면 기본값을 내려주거나 저장하지 않고 503을 반환한다', async (t) =>
+{
+  const session = createDevSession();
+  t.mock.method(db_manager, 'selectOptionList', async () => undefined);
+  const update_mock = t.mock.method(db_manager, 'updateOptionParameterized', async () => ({ rowCount: 1 }));
+  const headers = { Authorization: `Bearer ${session.token}`, 'Content-Type': 'application/json' };
+
+  for(const options of [{ headers }, { headers, method: 'PUT', body: JSON.stringify({ fields: { hint_type: '자동' } }) }])
+  {
+    const res = await fetch(`${BASE_URL}/api/server-option`, options);
+    assert.equal(res.status, 503);
+    assert.equal((await res.json()).error, 'option_load_failed');
+  }
+  assert.equal(update_mock.mock.callCount(), 0);
 });
 
 test('PUT /api/server-option: 알 수 없는 필드면 400 unknown_field를 반환한다', async (t) =>
@@ -588,9 +613,11 @@ test('PUT /api/server-option: 허용되지 않는 값이면 400 invalid_value를
   assert.equal(body.error, 'invalid_value');
 });
 
-test('PUT /api/server-option: 유효한 값이면 메모리 캐시를 갱신하고 파라미터화 쿼리로 저장한다(디스코드 UI와 값 공유)', async (t) =>
+test('PUT /api/server-option: 저장된 값에 바뀐 값만 합쳐서 저장하고, 클러스터에 옵션이 바뀌었다고 알린다', async (t) =>
 {
   const session = createDevSession();
+  const saved_option = { ...getDefaultQuizOption(), audio_play_time: 60000, skip_type: '주최자' };
+  t.mock.method(db_manager, 'selectOptionList', async () => ({ rows: [{ guild_id: 'guild_test', ...saved_option }] }));
 
   let saved_guild_id;
   let saved_option_data;
@@ -600,6 +627,7 @@ test('PUT /api/server-option: 유효한 값이면 메모리 캐시를 갱신하�
     saved_option_data = { ...option_data };
     return { rowCount: 1 }; //db_core.sendQuery는 성공 시 쿼리 결과 객체를, 실패 시 undefined를 반환한다
   });
+  broadcasted = [];
 
   const res = await fetch(`${BASE_URL}/api/server-option`, {
     method: 'PUT',
@@ -610,25 +638,22 @@ test('PUT /api/server-option: 유효한 값이면 메모리 캐시를 갱신하�
 
   const body = await res.json();
   assert.equal(body.success, true);
-  assert.equal(body.values.hint_type, '자동');
+  assert.deepEqual(body.values, { ...saved_option, hint_type: '자동' });
 
   assert.equal(saved_guild_id, 'guild_test');
-  assert.equal(saved_option_data.hint_type, '자동');
+  assert.deepEqual(saved_option_data, { ...saved_option, hint_type: '자동' }); //안 바꾼 옵션이 기본값으로 돌아가면 안된다
 
-  //디스코드 UI(server-setting-ui.ts)와 같은 OptionStorage 인스턴스를 공유하므로 재조회 시 반영돼 있어야 함
-  const check_res = await fetch(`${BASE_URL}/api/server-option`, { headers: { Authorization: `Bearer ${session.token}` } });
-  const check_body = await check_res.json();
-  assert.equal(check_body.values.hint_type, '자동');
+  assert.deepEqual(broadcasted, [{ ipc_message_type: IPC_MESSAGE_TYPE.OPTION_UPDATED, guild_id: 'guild_test' }]);
 });
 
-test('PUT /api/server-option: DB 저장이 실패(db_core.sendQuery가 undefined 반환)해도 200이지만 success:false를 반환한다', async (t) =>
+test('PUT /api/server-option: DB 저장이 실패(db_core.sendQuery가 undefined 반환)하면 success:false와 기존에 저장된 값을 반환한다', async (t) =>
 {
   const session = createDevSession();
+  t.mock.method(db_manager, 'selectOptionList', async () => ({ rows: [] }));
 
-  //db_core.sendQuery는 연결 실패/쿼리 에러 모두 던지지 않고 조용히 undefined를 반환한다(db_core.ts) -
-  //그 경우를 흉내낸다. 메모리 캐시(OptionStorage)는 디스코드 쪽과 동일하게 DB 성공 여부와 무관하게
-  //먼저 갱신되지만, success 필드로는 실제 영속화 실패를 구분할 수 있어야 한다.
+  //db_core.sendQuery는 연결 실패/쿼리 에러 모두 던지지 않고 조용히 undefined를 반환한다(db_core.ts) - 그 경우를 흉내낸다.
   t.mock.method(db_manager, 'updateOptionParameterized', async () => undefined);
+  broadcasted = [];
 
   const res = await fetch(`${BASE_URL}/api/server-option`, {
     method: 'PUT',
@@ -639,7 +664,8 @@ test('PUT /api/server-option: DB 저장이 실패(db_core.sendQuery가 undefined
 
   const body = await res.json();
   assert.equal(body.success, false);
-  assert.equal(body.values.skip_type, '주최자'); //메모리 캐시는 그대로 반영됨(디스코드 쪽과 동일 동작)
+  assert.deepEqual(body.values, getDefaultQuizOption());
+  assert.deepEqual(broadcasted, []);
 });
 
 //랜덤 퀴즈 프리셋(docs/plans/RANDOM_QUIZ_PRESET_PLAN.md, 2026-08-13 신설) - db_manager 경계에서 mock 처리

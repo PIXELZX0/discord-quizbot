@@ -50,9 +50,47 @@ test('loadOptionDataList: 쿼리 한 번으로 여러 서버의 저장된 옵션
   assert.deepEqual(select_mock.mock.calls[0].arguments[0], ['load_1', 'load_2']);
 
   assert.deepEqual(quiz_option.getOptionData('load_1').quiz, { ...saved_row, hint_type: '주최자' }); // char(16) 공백 제거
-  assert.equal(update_mock.mock.callCount(), 0); // 불러온 서버는 기본값으로 다시 저장하지 않는다
-
   assert.deepEqual(quiz_option.getOptionData('load_2').quiz, quiz_option.getDefaultQuizOption());
+
+  assert.equal(update_mock.mock.callCount(), 0); // 조회만으로는 DB에 저장하지 않는다
+});
+
+test('getOptionStorage: 아직 불러오지 않은 서버를 조회해도 저장된 옵션을 기본값으로 덮어쓰지 않는다', (t) =>
+{
+  const update_mock = t.mock.method(db_manager, 'updateOption', async () => undefined);
+
+  assert.deepEqual(quiz_option.getOptionStorage('not_loaded').getOptionData().quiz, quiz_option.getDefaultQuizOption());
+
+  assert.equal(update_mock.mock.callCount(), 0);
+});
+
+test('loadOptionDataList: 다시 불러오면 같은 OptionStorage에 반영하고, 진행 중인 퀴즈가 쓰던 옵션은 바꾸지 않는다', async (t) =>
+{
+  const row = { guild_id: 'reload_1', ...quiz_option.getDefaultQuizOption() };
+  t.mock.method(db_manager, 'selectOptionList', async () => ({ rows: [{ ...row, audio_play_time: 60000 }] }));
+
+  const option_storage = quiz_option.getOptionStorage('reload_1'); // 열려있는 서버 설정 UI가 들고 있는 참조
+  const playing_option = quiz_option.getOptionData('reload_1'); // 진행 중인 퀴즈가 들고 있는 참조
+
+  await quiz_option.loadOptionDataList(['reload_1']);
+
+  assert.equal(quiz_option.getOptionStorage('reload_1'), option_storage);
+  assert.equal(quiz_option.getOptionData('reload_1').quiz.audio_play_time, 60000);
+  assert.equal(playing_option.quiz.audio_play_time, 30000);
+});
+
+test('selectSavedQuizOption: 저장된 값을 반환하고, 저장된 적 없는 값은 기본값으로 채운다', async (t) =>
+{
+  let result = { rows: [{ guild_id: '1', audio_play_time: 60000, hint_type: '주최자             ', max_chance: null }] };
+  t.mock.method(db_manager, 'selectOptionList', async () => result);
+
+  assert.deepEqual(await quiz_option.selectSavedQuizOption('1'), { ...quiz_option.getDefaultQuizOption(), audio_play_time: 60000, hint_type: '주최자' });
+
+  result = { rows: [] };
+  assert.deepEqual(await quiz_option.selectSavedQuizOption('1'), quiz_option.getDefaultQuizOption());
+
+  result = undefined; // DB 조회 실패
+  assert.equal(await quiz_option.selectSavedQuizOption('1'), undefined);
 });
 
 test('loadOptionDataList: 조회에 실패하면 잠시 뒤 다시 시도한다', async (t) =>

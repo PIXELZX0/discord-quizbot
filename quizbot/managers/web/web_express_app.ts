@@ -561,15 +561,21 @@ exports.start = (): any =>
     res.json(readNoticeFile(notice.note_path));
   });
 
-  //서버 설정 - quiz_option.js의 OptionStorage 캐시를 디스코드 UI(server-setting-ui.ts)와 그대로 공유한다
-  //(웹에서 바꾸면 디스코드 쪽도 즉시 같은 값을 보게 됨). 권한 체크는 의도적으로 없음(기존 디스코드
+  //서버 설정 - 웹은 마스터 프로세스에서 돌아서 클러스터에 있는 옵션 캐시(quiz_option.js의 OptionStorage)를
+  //볼 수 없다. 그래서 항상 DB 값을 읽고, 저장하면 클러스터에 알려서 다시 불러오게 한다. 권한 체크는 의도적으로 없음(기존 디스코드
   //동작과 동일 - 사용자 확인, docs/WEB_UI_REMAINING_SCREENS_PLAN.md 참고). 저장은 db_option.ts의
-  //selectOption/updateOption(문자열 직접 삽입, 디스코드 전용)을 타지 않고 새 파라미터화 함수만 쓴다.
-  app.get('/api/server-option', requireWebSession, requireGuildScopedSession, (req: any, res: any) =>
+  //updateOption(문자열 직접 삽입, 디스코드 전용)을 타지 않고 새 파라미터화 함수만 쓴다.
+  app.get('/api/server-option', requireWebSession, requireGuildScopedSession, async (req: any, res: any) =>
   {
-    const option_storage = option_system.getOptionStorage(req.web_session.guild_id);
+    const saved_option = await option_system.selectSavedQuizOption(req.web_session.guild_id);
+    if(saved_option === undefined)
+    {
+      res.status(503).json({ error: 'option_load_failed' });
+      return;
+    }
+
     res.json({
-      values: option_storage.getOptionData().quiz,
+      values: saved_option,
       select_menu: text_contents.server_setting_ui.select_menu,
     });
   });
@@ -596,18 +602,27 @@ exports.start = (): any =>
       }
     }
 
-    const option_storage = option_system.getOptionStorage(req.web_session.guild_id);
-    Object.keys(fields).forEach((field) =>
+    const guild_id = req.web_session.guild_id;
+    const saved_option = await option_system.selectSavedQuizOption(guild_id);
+    if(saved_option === undefined)
     {
-      option_storage.option.quiz[field] = fields[field];
-    });
+      res.status(503).json({ error: 'option_load_failed' });
+      return;
+    }
+    const new_option = { ...saved_option, ...fields };
 
     //db_core.sendQuery는 연결 실패/쿼리 에러 모두 던지지 않고 조용히 undefined를 반환한다(db_core.ts) -
     //디스코드 쪽 server-setting-ui.ts의 handleSaveOption과 동일하게 결과값으로 성공/실패를 판단해야
     //한다(그냥 await만 하고 항상 success:true를 내려주면 DB 저장이 실제로 실패해도 저장된 것처럼 보임).
-    const save_result = await db_manager.updateOptionParameterized(req.web_session.guild_id, option_storage.option.quiz);
+    const save_result = await db_manager.updateOptionParameterized(guild_id, new_option);
+    if(save_result === undefined)
+    {
+      res.json({ success: false, values: saved_option });
+      return;
+    }
 
-    res.json({ success: save_result !== undefined, values: option_storage.getOptionData().quiz });
+    web_session_manager.broadcastOptionUpdated(guild_id);
+    res.json({ success: true, values: new_option });
   });
 
   //스코어보드(순위표) 웹 노출 + 시즌 아카이브 조회(docs/plans/SCOREBOARD_SEASON_PLAN.md, 2026-08-15 신설).

@@ -69,6 +69,21 @@ const broadcast = (scope_id: string, event: string, payload: any = {}): void =>
   });
 };
 
+/** 웹에서 서버 옵션을 저장했을 때, 그 서버를 담당하는 클러스터가 옵션을 다시 불러오게 한다 */
+exports.broadcastOptionUpdated = (guild_id: string): void =>
+{
+  if(cluster_manager === undefined)
+  {
+    logger.error('Cluster Manager has not been assigned!');
+    return;
+  }
+
+  cluster_manager.broadcast({
+    ipc_message_type: ipc_manager.IPC_MESSAGE_TYPE.OPTION_UPDATED,
+    guild_id,
+  });
+};
+
 exports.createSession = (guild_id: string, owner_id: string, mode: string): any =>
 {
   const existing_token = guild_token_map.get(guild_id);

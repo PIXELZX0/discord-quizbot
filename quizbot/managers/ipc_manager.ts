@@ -6,6 +6,7 @@ const { messageType } = require('discord-hybrid-sharding');
 //로컬 모듈
 const logger = require('../../utility/logger.js')('IPCManager');
 const quiz_system = require('../quiz_system/quiz_system');
+const option_system = require('../quiz_option/quiz_option.js');
 
 /**
  * 샤딩으로인한 공유 객체 및 이벤트 관리
@@ -26,6 +27,7 @@ const IPC_MESSAGE_TYPE = {
   MULTIPLAYER_SIGNAL: 3,
   WEB_SESSION_REQUEST: 4, //클러스터->마스터 요청-응답 (WEB_INTEGRATION_PLAN.md 참고)
   WEB_SESSION_SIGNAL: 5, //마스터->전체 클러스터 브로드캐스트
+  OPTION_UPDATED: 6, //마스터->전체 클러스터 브로드캐스트. 웹에서 서버 옵션이 바뀜
 };
 
 let relayMultiplayerSignalHandler = (signal: any): void =>
@@ -82,6 +84,13 @@ exports.initialize = (client: any): boolean | undefined =>
     else if(message.ipc_message_type == exports.IPC_MESSAGE_TYPE.WEB_SESSION_SIGNAL) //클러스터가 중앙에서부터 웹 세션 메시지를 받았을 때
     {
       relayWebSessionSignalHandler(message.signal);
+    }
+    else if(message.ipc_message_type == exports.IPC_MESSAGE_TYPE.OPTION_UPDATED)
+    {
+      if(bot_client.guilds.cache.has(message.guild_id)) //이 클러스터가 담당하는 서버만
+      {
+        option_system.loadOptionDataList([message.guild_id]);
+      }
     }
 
   });

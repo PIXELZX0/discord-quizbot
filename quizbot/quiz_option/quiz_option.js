@@ -48,6 +48,10 @@ const DEFAULT_QUIZ_OPTION = {
   max_chance: OPTION_TYPE.UNLIMITED,
 };
 
+const OPTION_FIELDS = Object.keys(DEFAULT_QUIZ_OPTION).join(', ');
+
+const trimOptionValue = (value) => typeof value == 'string' ? value.trim() : value; //char(16) 컬럼이라 뒤에 공백이 붙어있다
+
 exports.OPTION_TYPE = OPTION_TYPE;
 
 exports.getDefaultQuizOption = () => ({ ...DEFAULT_QUIZ_OPTION });
@@ -57,9 +61,10 @@ exports.getOptionStorage = (guild_id) =>
   let option_storage = option_storage_map[guild_id];
   if(option_storage == undefined)
   {
+    //여기서 기본값을 DB에 저장하면 안된다. 저장된 옵션을 아직 못 불러온 것일 수도 있어서 덮어쓰게 된다.
+    //저장된 옵션이 없는 서버는 그냥 기본값으로 동작하고, 유저가 저장할 때 DB에 들어간다.
     option_storage = new OptionStorage(guild_id);
     option_storage_map[guild_id] = option_storage;
-    option_storage.saveOptionToDB();
   }
   return option_storage;
 };
@@ -73,10 +78,9 @@ exports.getOptionData = (guild_id) =>
 /** 여러 서버의 저장된 옵션을 쿼리 한 번으로 불러온다. 저장된 옵션이 없는 서버는 건너뛴다 */
 exports.loadOptionDataList = async (guild_id_list) => 
 {
-  const option_fields = Object.keys(DEFAULT_QUIZ_OPTION).join(', ');
-  const result = await db_manager.selectOptionList(guild_id_list, option_fields);
+  const result = await db_manager.selectOptionList(guild_id_list, OPTION_FIELDS);
 
-  if(result == undefined) //조회 실패. 이대로 두면 getOptionStorage가 저장된 옵션을 기본값으로 덮어쓰므로 다시 시도한다
+  if(result == undefined) //조회 실패. 이대로 두면 저장된 옵션 대신 기본값으로 동작하므로 다시 시도한다
   {
     logger.error(`Failed to load option data of ${guild_id_list.length} guilds. retry after ${LOAD_RETRY_INTERVAL}ms`);
     setTimeout(() => exports.loadOptionDataList(guild_id_list), LOAD_RETRY_INTERVAL);
@@ -85,10 +89,28 @@ exports.loadOptionDataList = async (guild_id_list) =>
 
   for(const { guild_id, ...option_row } of result.rows)
   {
-    const option_storage = new OptionStorage(guild_id);
-    option_storage.applyOptionRow(option_row);
-    option_storage_map[guild_id] = option_storage;
+    exports.getOptionStorage(guild_id).applyOptionRow(option_row);
   }
+};
+
+/**
+ * 캐시를 거치지 않고 DB에 저장된 옵션 값을 읽는다. 조회에 실패하면 undefined
+ * 옵션 캐시는 클러스터에만 있으므로 마스터 프로세스(웹)는 이걸 써야한다.
+ */
+exports.selectSavedQuizOption = async (guild_id) =>
+{
+  const result = await db_manager.selectOptionList([guild_id], OPTION_FIELDS);
+  if(result == undefined)
+  {
+    return undefined;
+  }
+
+  const quiz_option = exports.getDefaultQuizOption(); //저장된 적 없는 값은 기본값
+  for(const field of Object.keys(quiz_option))
+  {
+    quiz_option[field] = trimOptionValue(result.rows[0]?.[field]) ?? quiz_option[field];
+  }
+  return quiz_option;
 };
 
 //#endregion
@@ -110,10 +132,9 @@ class OptionStorage
     let option_data = {};
     Object.keys(result_row).forEach((key) => 
     {
-      const value = result_row[key];
-      option_data[key] = typeof value == 'string' ? value.trim() : value;
+      option_data[key] = trimOptionValue(result_row[key]);
     });
-    this.option.quiz = option_data;
+    this.option = { quiz: option_data }; //진행 중인 퀴즈가 들고 있는 옵션은 바뀌지 않게 새 객체로 교체
   }
 
   async saveOptionToDB()
